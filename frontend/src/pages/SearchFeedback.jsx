@@ -1,109 +1,245 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Search as SearchIcon, X, Filter, RefreshCw, SearchX } from "lucide-react";
+
 import FeedbackTable from "../components/FeedbackTable";
+import ConfirmDialog from "../components/ConfirmDialog";
+import EmptyState from "../components/EmptyState";
+import Skeleton from "../components/Skeleton";
 import { feedbackService } from "../services/feedbackService";
+import { useToast } from "../contexts/ToastContext";
+
+const DEBOUNCE_MS = 350;
 
 function SearchFeedback() {
   const [keyword, setKeyword] = useState("");
-  const [rating, setRating] = useState("");
+  const [rating, setRating] = useState(null);
   const [programName, setProgramName] = useState("");
   const [results, setResults] = useState([]);
-  const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [searched, setSearched] = useState(false);
+  const [toDelete, setToDelete] = useState(null);
+  const toast = useToast();
 
-  const runSearch = async (e) => {
-    e?.preventDefault();
+  const timeoutRef = useRef(null);
+
+  const runSearch = useCallback(async () => {
+    // If no filter at all, don't query
+    if (!keyword.trim() && !rating && !programName.trim()) {
+      setResults([]);
+      setSearched(false);
+      return;
+    }
     setLoading(true);
-    setError(null);
     try {
       const data = await feedbackService.search({
         keyword: keyword.trim() || undefined,
-        rating: rating ? Number(rating) : undefined,
+        rating: rating || undefined,
         programName: programName.trim() || undefined,
       });
       setResults(data);
       setSearched(true);
-    } catch (err) {
-      setError("Search failed. Please try again.");
+    } catch {
+      toast.error("Search failed. Please try again.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [keyword, rating, programName, toast]);
 
-  const clearFilters = () => {
+  // Live search with debounce
+  useEffect(() => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(runSearch, DEBOUNCE_MS);
+    return () => clearTimeout(timeoutRef.current);
+  }, [runSearch]);
+
+  const clearAll = () => {
     setKeyword("");
-    setRating("");
+    setRating(null);
     setProgramName("");
     setResults([]);
     setSearched(false);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm(`Delete feedback #${id}?`)) return;
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    const id = toDelete.feedback_id;
     try {
       await feedbackService.remove(id);
       setResults((prev) => prev.filter((f) => f.feedback_id !== id));
+      toast.success(`Feedback #${id} deleted`);
     } catch {
-      setError("Failed to delete.");
+      toast.error("Failed to delete");
+    } finally {
+      setToDelete(null);
     }
   };
+
+  const hasFilters = keyword.trim() || rating || programName.trim();
 
   return (
     <div>
       <div className="page-header">
-        <h2>Search & Filter Feedback</h2>
+        <div className="page-header-text">
+          <h2>Search &amp; Filter</h2>
+          <p>Find feedback by keyword, rating, or program/event name. Results update as you type.</p>
+        </div>
+        <div className="page-header-actions">
+          {hasFilters && (
+            <button className="btn btn-secondary" onClick={clearAll}>
+              <X size={16} /> Clear all
+            </button>
+          )}
+          <button className="btn btn-secondary" onClick={runSearch} disabled={loading}>
+            <RefreshCw size={16} className={loading ? "spin" : ""} /> Refresh
+          </button>
+        </div>
       </div>
 
       <div className="card">
-        <form className="filters-row" onSubmit={runSearch}>
-          <div className="form-group">
-            <label>Keyword</label>
-            <input
-              type="text"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Search in name, program, comments…"
-            />
+        <div className="card-body">
+          <div className="filter-bar">
+            <div className="form-group">
+              <label htmlFor="keyword">Keyword</label>
+              <div className="search-input-wrapper">
+                <SearchIcon size={16} />
+                <input
+                  id="keyword"
+                  type="text"
+                  placeholder="Search in participant, program, comments…"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label>Rating</label>
+              <div className="rating-chips">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`rating-chip ${rating === n ? "active" : ""}`}
+                    onClick={() => setRating(rating === n ? null : n)}
+                  >
+                    {n} ★
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="program">Program / Event</label>
+              <input
+                id="program"
+                type="text"
+                placeholder="e.g. Workshop"
+                value={programName}
+                onChange={(e) => setProgramName(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label style={{ visibility: "hidden" }}>Apply</label>
+              <button className="btn btn-primary" onClick={runSearch} disabled={loading}>
+                <Filter size={16} /> Apply
+              </button>
+            </div>
           </div>
-          <div className="form-group">
-            <label>Rating</label>
-            <select value={rating} onChange={(e) => setRating(e.target.value)}>
-              <option value="">Any</option>
-              <option value="1">1 — Poor</option>
-              <option value="2">2 — Fair</option>
-              <option value="3">3 — Good</option>
-              <option value="4">4 — Very Good</option>
-              <option value="5">5 — Excellent</option>
-            </select>
-          </div>
-          <div className="form-group">
-            <label>Program / Event</label>
-            <input
-              type="text"
-              value={programName}
-              onChange={(e) => setProgramName(e.target.value)}
-              placeholder="e.g. React Workshop"
-            />
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? "Searching…" : "Search"}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-              Clear
-            </button>
-          </div>
-        </form>
+
+          {hasFilters && (
+            <div className="active-filters">
+              <span className="text-muted" style={{ fontSize: 12 }}>Active filters:</span>
+              {keyword && (
+                <span className="active-filter-pill">
+                  keyword: "{keyword}"
+                  <button onClick={() => setKeyword("")} aria-label="Clear keyword">
+                    <X size={14} />
+                  </button>
+                </span>
+              )}
+              {rating && (
+                <span className="active-filter-pill">
+                  rating: {rating} ★
+                  <button onClick={() => setRating(null)} aria-label="Clear rating">
+                    <X size={14} />
+                  </button>
+                </span>
+              )}
+              {programName && (
+                <span className="active-filter-pill">
+                  program: "{programName}"
+                  <button onClick={() => setProgramName("")} aria-label="Clear program">
+                    <X size={14} />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-
-      {searched && (
-        <div className="card">
-          <h2>Results ({results.length})</h2>
-          <FeedbackTable feedback={results} onDelete={handleDelete} />
+      {/* Results */}
+      <div className="card" style={{ marginTop: "var(--space-4)" }}>
+        <div className="card-header">
+          <div>
+            <h3>Results</h3>
+            <div className="card-header-subtitle">
+              {loading
+                ? "Searching…"
+                : searched
+                ? `${results.length} match${results.length === 1 ? "" : "es"} found`
+                : "Enter a filter above to start searching"}
+            </div>
+          </div>
         </div>
-      )}
+
+        {loading ? (
+          <div className="card-body">
+            <Skeleton height={20} width="40%" style={{ marginBottom: 12 }} />
+            <Skeleton height={20} width="80%" style={{ marginBottom: 8 }} />
+            <Skeleton height={20} width="70%" style={{ marginBottom: 8 }} />
+            <Skeleton height={20} width="65%" />
+          </div>
+        ) : !searched ? (
+          <EmptyState
+            icon={SearchIcon}
+            title="Start searching"
+            message="Try a keyword, pick a rating, or type a program name. Results appear instantly."
+          />
+        ) : results.length === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title="No matches"
+            message="Try a different keyword or remove some filters."
+            action={
+              <button className="btn btn-secondary" onClick={clearAll}>
+                Clear filters
+              </button>
+            }
+          />
+        ) : (
+          <FeedbackTable feedback={results} onDelete={setToDelete} />
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={!!toDelete}
+        title="Delete this feedback?"
+        message={
+          toDelete && (
+            <>
+              You are about to permanently delete feedback{" "}
+              <strong>#{toDelete.feedback_id}</strong> from{" "}
+              <strong>{toDelete.participant_name}</strong>.
+            </>
+          )
+        }
+        destructive
+        confirmText="Delete"
+        onConfirm={confirmDelete}
+        onCancel={() => setToDelete(null)}
+      />
     </div>
   );
 }

@@ -1,17 +1,22 @@
 import React from "react";
+import { Star } from "lucide-react";
 
 /**
- * Read-only rating stars display.
- * @param {number} value - 1 to 5
+ * Read-only star display.
+ *  value: number (1-5, fractions allowed)
+ *  size:  "sm" | "lg"
  */
-function RatingStars({ value = 0 }) {
-  const filled = Math.max(0, Math.min(5, Math.round(value)));
+function RatingStars({ value = 0, size = "sm" }) {
+  const filled = Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
+  const cls = size === "lg" ? "rating-stars lg" : "rating-stars";
   return (
-    <span className="rating-stars" title={`${value} / 5`}>
+    <span className={cls} title={`${value} / 5`} aria-label={`Rating ${value} out of 5`}>
       {Array.from({ length: 5 }).map((_, i) => (
-        <span key={i} className={i < filled ? "" : "empty"}>
-          {i < filled ? "★" : "☆"}
-        </span>
+        <Star
+          key={i}
+          className={i < filled ? "filled" : "empty"}
+          strokeWidth={1.5}
+        />
       ))}
     </span>
   );

@@ -1,247 +1,164 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Search as SearchIcon, X, Filter, RefreshCw, SearchX } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Search as SearchIcon, X, Filter, Eye } from "lucide-react";
 
-import FeedbackTable from "../components/FeedbackTable";
-import ConfirmDialog from "../components/ConfirmDialog";
-import EmptyState from "../components/EmptyState";
-import Skeleton from "../components/Skeleton";
 import { feedbackService } from "../services/feedbackService";
-import { useToast } from "../contexts/ToastContext";
+import { useAuth } from "../contexts/AuthContext";
+import { Card, CardBody } from "../components/ui/Card";
+import { Input, Select } from "../components/ui/Input";
+import Stars, { ratingTone, ratingLabel } from "../components/ui/Stars";
+import Pill from "../components/ui/Pill";
+import Empty from "../components/ui/Empty";
+import Skeleton from "../components/ui/Skeleton";
+import Button from "../components/ui/Button";
 
-const DEBOUNCE_MS = 350;
+function formatDate(iso) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
-function SearchFeedback() {
+export default function SearchFeedback() {
+  const { isAdmin } = useAuth();
   const [keyword, setKeyword] = useState("");
-  const [rating, setRating] = useState(null);
+  const [rating, setRating] = useState("");
   const [programName, setProgramName] = useState("");
   const [results, setResults] = useState([]);
+  const [allPrograms, setAllPrograms] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
-  const [toDelete, setToDelete] = useState(null);
-  const toast = useToast();
 
-  const timeoutRef = useRef(null);
+  // Prefetch programs to fill the dropdown
+  useEffect(() => {
+    feedbackService.getAll().then((all) => {
+      setAllPrograms(Array.from(new Set(all.map((f) => f.program_name))).sort());
+    }).catch(() => {});
+  }, []);
 
-  const runSearch = useCallback(async () => {
-    // If no filter at all, don't query
-    if (!keyword.trim() && !rating && !programName.trim()) {
-      setResults([]);
-      setSearched(false);
-      return;
-    }
-    setLoading(true);
+  const search = useCallback(async () => {
+    setLoading(true); setSearched(true);
     try {
       const data = await feedbackService.search({
-        keyword: keyword.trim() || undefined,
-        rating: rating || undefined,
-        programName: programName.trim() || undefined,
+        keyword: keyword || undefined,
+        rating: rating ? Number(rating) : undefined,
+        programName: programName || undefined,
       });
       setResults(data);
-      setSearched(true);
-    } catch {
-      toast.error("Search failed. Please try again.");
     } finally {
       setLoading(false);
     }
-  }, [keyword, rating, programName, toast]);
+  }, [keyword, rating, programName]);
 
-  // Live search with debounce
-  useEffect(() => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(runSearch, DEBOUNCE_MS);
-    return () => clearTimeout(timeoutRef.current);
-  }, [runSearch]);
-
-  const clearAll = () => {
-    setKeyword("");
-    setRating(null);
-    setProgramName("");
-    setResults([]);
-    setSearched(false);
+  const reset = () => {
+    setKeyword(""); setRating(""); setProgramName("");
+    setResults([]); setSearched(false);
   };
 
-  const confirmDelete = async () => {
-    if (!toDelete) return;
-    const id = toDelete.feedback_id;
-    try {
-      await feedbackService.remove(id);
-      setResults((prev) => prev.filter((f) => f.feedback_id !== id));
-      toast.success(`Feedback #${id} deleted`);
-    } catch {
-      toast.error("Failed to delete");
-    } finally {
-      setToDelete(null);
-    }
-  };
-
-  const hasFilters = keyword.trim() || rating || programName.trim();
+  const activeFilters = useMemo(() => {
+    const list = [];
+    if (keyword) list.push({ key: "keyword", label: `Keyword: ${keyword}`, clear: () => setKeyword("") });
+    if (rating) list.push({ key: "rating", label: `${rating}★`, clear: () => setRating("") });
+    if (programName) list.push({ key: "program", label: programName, clear: () => setProgramName("") });
+    return list;
+  }, [keyword, rating, programName]);
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="page-header-text">
-          <h2>Search &amp; Filter</h2>
-          <p>Find feedback by keyword, rating, or program/event name. Results update as you type.</p>
+    <>
+      <div className="ph">
+        <div>
+          <h2>Search Reviews</h2>
+          <p>Find feedback by keyword, rating, or program.</p>
         </div>
-        <div className="page-header-actions">
-          {hasFilters && (
-            <button className="btn btn-secondary" onClick={clearAll}>
-              <X size={16} /> Clear all
-            </button>
-          )}
-          <button className="btn btn-secondary" onClick={runSearch} disabled={loading}>
-            <RefreshCw size={16} className={loading ? "spin" : ""} /> Refresh
-          </button>
+        <div className="ph-actions">
+          <button className="btn btn-secondary" onClick={reset}><X size={14} /> Reset</button>
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-body">
-          <div className="filter-bar">
-            <div className="form-group">
-              <label htmlFor="keyword">Keyword</label>
-              <div className="search-input-wrapper">
-                <SearchIcon size={16} />
-                <input
-                  id="keyword"
-                  type="text"
-                  placeholder="Search in participant, program, comments…"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                />
-              </div>
-            </div>
+      <Card style={{ marginBottom: 18 }}>
+        <CardBody>
+          <form
+            onSubmit={(e) => { e.preventDefault(); search(); }}
+            style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr auto", gap: 12, alignItems: "end" }}
+          >
+            <Input
+              label="Keyword"
+              placeholder="Search in name, program, comments"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+            <Select label="Rating" value={rating} onChange={(e) => setRating(e.target.value)}>
+              <option value="">Any rating</option>
+              {[1, 2, 3, 4, 5].map((r) => <option key={r} value={r}>{r}★</option>)}
+            </Select>
+            <Select label="Program" value={programName} onChange={(e) => setProgramName(e.target.value)}>
+              <option value="">Any program</option>
+              {allPrograms.map((p) => <option key={p} value={p}>{p}</option>)}
+            </Select>
+            <Button type="submit" variant="primary" loading={loading}>
+              <SearchIcon size={14} /> Search
+            </Button>
+          </form>
 
-            <div className="form-group">
-              <label>Rating</label>
-              <div className="rating-chips">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={`rating-chip ${rating === n ? "active" : ""}`}
-                    onClick={() => setRating(rating === n ? null : n)}
-                  >
-                    {n} ★
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="program">Program / Event</label>
-              <input
-                id="program"
-                type="text"
-                placeholder="e.g. Workshop"
-                value={programName}
-                onChange={(e) => setProgramName(e.target.value)}
-              />
-            </div>
-
-            <div className="form-group">
-              <label style={{ visibility: "hidden" }}>Apply</label>
-              <button className="btn btn-primary" onClick={runSearch} disabled={loading}>
-                <Filter size={16} /> Apply
-              </button>
-            </div>
-          </div>
-
-          {hasFilters && (
-            <div className="active-filters">
-              <span className="text-muted" style={{ fontSize: 12 }}>Active filters:</span>
-              {keyword && (
-                <span className="active-filter-pill">
-                  keyword: "{keyword}"
-                  <button onClick={() => setKeyword("")} aria-label="Clear keyword">
-                    <X size={14} />
-                  </button>
-                </span>
-              )}
-              {rating && (
-                <span className="active-filter-pill">
-                  rating: {rating} ★
-                  <button onClick={() => setRating(null)} aria-label="Clear rating">
-                    <X size={14} />
-                  </button>
-                </span>
-              )}
-              {programName && (
-                <span className="active-filter-pill">
-                  program: "{programName}"
-                  <button onClick={() => setProgramName("")} aria-label="Clear program">
-                    <X size={14} />
-                  </button>
-                </span>
-              )}
+          {activeFilters.length > 0 && (
+            <div className="row wrap" style={{ gap: 6, marginTop: 12 }}>
+              <span className="muted text-tiny" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Filter size={11} /> Active filters:
+              </span>
+              {activeFilters.map((f) => (
+                <button key={f.key} className="pill brand" onClick={f.clear} style={{ border: 0, cursor: "pointer" }}>
+                  {f.label} <X size={11} />
+                </button>
+              ))}
             </div>
           )}
-        </div>
-      </div>
+        </CardBody>
+      </Card>
 
       {/* Results */}
-      <div className="card" style={{ marginTop: "var(--space-4)" }}>
-        <div className="card-header">
-          <div>
-            <h3>Results</h3>
-            <div className="card-header-subtitle">
-              {loading
-                ? "Searching…"
-                : searched
-                ? `${results.length} match${results.length === 1 ? "" : "es"} found`
-                : "Enter a filter above to start searching"}
-            </div>
-          </div>
+      {loading ? (
+        <div className="stack">
+          {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} height={64} radius={12} />)}
         </div>
-
-        {loading ? (
-          <div className="card-body">
-            <Skeleton height={20} width="40%" style={{ marginBottom: 12 }} />
-            <Skeleton height={20} width="80%" style={{ marginBottom: 8 }} />
-            <Skeleton height={20} width="70%" style={{ marginBottom: 8 }} />
-            <Skeleton height={20} width="65%" />
+      ) : !searched ? (
+        <Card><Empty icon={SearchIcon} title="Start searching" message="Pick a keyword, rating, or program above to begin." /></Card>
+      ) : results.length === 0 ? (
+        <Card><Empty title="No matches" message="Try broadening your filters." /></Card>
+      ) : (
+        <Card>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Participant</th>
+                  <th>Program</th>
+                  <th>Rating</th>
+                  <th>Submitted</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((f) => (
+                  <tr key={f.feedback_id}>
+                    <td><span className="strong">{f.participant_name}</span></td>
+                    <td>{f.program_name}</td>
+                    <td>
+                      <div className="row" style={{ gap: 6 }}>
+                        <Stars value={f.rating} size={12} />
+                        <Pill tone={ratingTone(f.rating)}>{f.rating} · {ratingLabel(f.rating)}</Pill>
+                      </div>
+                    </td>
+                    <td className="muted">{formatDate(f.submitted_at)}</td>
+                    <td style={{ textAlign: "right" }}>
+                      <Link to={`/feedback/${f.feedback_id}`} className="btn btn-ghost btn-sm">
+                        <Eye size={12} /> View
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ) : !searched ? (
-          <EmptyState
-            icon={SearchIcon}
-            title="Start searching"
-            message="Try a keyword, pick a rating, or type a program name. Results appear instantly."
-          />
-        ) : results.length === 0 ? (
-          <EmptyState
-            icon={SearchX}
-            title="No matches"
-            message="Try a different keyword or remove some filters."
-            action={
-              <button className="btn btn-secondary" onClick={clearAll}>
-                Clear filters
-              </button>
-            }
-          />
-        ) : (
-          <FeedbackTable feedback={results} onDelete={setToDelete} />
-        )}
-      </div>
-
-      <ConfirmDialog
-        open={!!toDelete}
-        title="Delete this feedback?"
-        message={
-          toDelete && (
-            <>
-              You are about to permanently delete feedback{" "}
-              <strong>#{toDelete.feedback_id}</strong> from{" "}
-              <strong>{toDelete.participant_name}</strong>.
-            </>
-          )
-        }
-        destructive
-        confirmText="Delete"
-        onConfirm={confirmDelete}
-        onCancel={() => setToDelete(null)}
-      />
-    </div>
+        </Card>
+      )}
+    </>
   );
 }
-
-export default SearchFeedback;

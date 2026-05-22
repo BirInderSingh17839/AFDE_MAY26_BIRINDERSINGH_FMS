@@ -33,7 +33,7 @@ function SortIndicator({ active, direction }) {
     : <ArrowDown size={12} className="sort-indicator" />;
 }
 
-function FeedbackTable({ feedback, onDelete, pageSize: initialPageSize = 10 }) {
+function FeedbackTable({ feedback, onDelete, isAdmin = false, pageSize: initialPageSize = 10 }) {
   const [sortKey, setSortKey] = useState("submitted_at");
   const [sortDir, setSortDir] = useState("desc");
   const [page, setPage] = useState(1);
@@ -131,14 +131,16 @@ function FeedbackTable({ feedback, onDelete, pageSize: initialPageSize = 10 }) {
                     >
                       <Eye size={16} />
                     </Link>
-                    <Link
-                      to={`/feedback/${f.feedback_id}/edit`}
-                      className="btn-icon"
-                      title="Edit"
-                    >
-                      <Pencil size={16} />
-                    </Link>
-                    {onDelete && (
+                    {isAdmin && (
+                      <Link
+                        to={`/feedback/${f.feedback_id}/edit`}
+                        className="btn-icon"
+                        title="Edit"
+                      >
+                        <Pencil size={16} />
+                      </Link>
+                    )}
+                    {isAdmin && onDelete && (
                       <button
                         className="btn-icon danger"
                         title="Delete"

@@ -37,3 +37,9 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 *.swp
+
+# ---------- ETL runtime artifacts ----------
+backend/uploads/
+backend/reports/
+uploads/
+reports/

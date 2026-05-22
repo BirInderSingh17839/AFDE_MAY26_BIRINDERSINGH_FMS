@@ -1,16 +1,21 @@
 """
 Database configuration for the Feedback Management System.
 
-Uses SQLAlchemy with SQLite by default (Phase 1 preference).
-To switch to PostgreSQL, change DATABASE_URL accordingly, e.g.:
-    DATABASE_URL = "postgresql+psycopg2://user:password@localhost:5432/fms_db"
+Uses SQLAlchemy with SQLite by default. Override with the DATABASE_URL
+environment variable (also picked up from a .env file via python-dotenv).
+
+Examples:
+    DATABASE_URL=sqlite:///./feedback.db
+    DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/fms_db
 """
+
+import os
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-# SQLite database file (created in the backend/ folder on first run)
-DATABASE_URL = "sqlite:///./feedback.db"
+# Default to SQLite file in the backend/ folder
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./feedback.db")
 
 # connect_args is required only for SQLite to allow multi-threaded usage with FastAPI
 engine = create_engine(

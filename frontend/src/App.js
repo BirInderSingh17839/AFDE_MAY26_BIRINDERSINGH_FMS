@@ -1,88 +1,119 @@
-import React, { useState } from "react";
-import { Routes, Route, useLocation } from "react-router-dom";
-import { Menu, RefreshCw } from "lucide-react";
+import React, { Suspense, lazy } from "react";
+import { Routes, Route, Navigate } from "react-router-dom";
 
-import Sidebar from "./components/Sidebar";
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { ThemeProvider } from "./contexts/ThemeContext";
 import { ToastProvider } from "./contexts/ToastContext";
 
-import Dashboard from "./pages/Dashboard";
-import SubmitFeedback from "./pages/SubmitFeedback";
-import FeedbackList from "./pages/FeedbackList";
-import FeedbackDetails from "./pages/FeedbackDetails";
-import EditFeedback from "./pages/EditFeedback";
-import SearchFeedback from "./pages/SearchFeedback";
+import AppLayout from "./components/AppLayout";
+import ProtectedRoute from "./components/ProtectedRoute";
+import Skeleton from "./components/ui/Skeleton";
+import { Card } from "./components/ui/Card";
+
+// Eager: tiny and on the critical path.
+import Login from "./pages/Login";
+import ForgotPassword from "./pages/ForgotPassword";
+import Forbidden from "./pages/Forbidden";
+import NotFound from "./pages/NotFound";
+
+// Lazy: every "data heavy" route lives in its own bundle so the shell paints
+// before recharts / framer-motion / page-specific logic ever loads.
+const Dashboard           = lazy(() => import("./pages/Dashboard"));
+const FeedbackList        = lazy(() => import("./pages/FeedbackList"));
+const FeedbackDetails     = lazy(() => import("./pages/FeedbackDetails"));
+const EditFeedback        = lazy(() => import("./pages/EditFeedback"));
+const SubmitFeedback      = lazy(() => import("./pages/SubmitFeedback"));
+const SearchFeedback      = lazy(() => import("./pages/SearchFeedback"));
+const AnalyticsDashboard  = lazy(() => import("./pages/AnalyticsDashboard"));
+const ETLUpload           = lazy(() => import("./pages/ETLUpload"));
+const ETLAnalytics        = lazy(() => import("./pages/ETLAnalytics"));
 
 import "./App.css";
 
-const PAGE_INFO = {
-  "/":          { title: "Dashboard",      subtitle: "Overview of feedback activity" },
-  "/submit":    { title: "Submit Feedback", subtitle: "Share your feedback with us" },
-  "/feedback":  { title: "All Feedback",   subtitle: "Browse and manage all feedback records" },
-  "/search":    { title: "Search & Filter", subtitle: "Find feedback by keyword, rating or program" },
-};
-
-function pageInfoForPath(path) {
-  if (PAGE_INFO[path]) return PAGE_INFO[path];
-  if (path.startsWith("/feedback/") && path.endsWith("/edit"))
-    return { title: "Edit Feedback", subtitle: "Update feedback details" };
-  if (path.startsWith("/feedback/"))
-    return { title: "Feedback Details", subtitle: "Full feedback information" };
-  return { title: "Feedback Management System", subtitle: "" };
+/** Send admins to the Dashboard, users straight to the review viewer. */
+function HomeRedirect() {
+  const { isAdmin } = useAuth();
+  return <Navigate to={isAdmin ? "/dashboard" : "/feedback"} replace />;
 }
 
-function Topbar({ onMenuClick }) {
-  const { pathname } = useLocation();
-  const { title, subtitle } = pageInfoForPath(pathname);
+/** Lightweight fallback shown while a lazy route bundle is downloading. */
+function RouteFallback() {
   return (
-    <header className="topbar">
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <button className="menu-toggle" onClick={onMenuClick} aria-label="Open menu">
-          <Menu size={20} />
-        </button>
-        <div className="topbar-title">
-          <h1>{title}</h1>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
+    <div className="stack">
+      <div className="ph"><div><Skeleton height={20} width={180} /><div style={{ height: 6 }} /><Skeleton height={12} width={260} /></div></div>
+      <div className="stat-grid">
+        {[1, 2, 3, 4].map((i) => <Skeleton.CardSkel key={i} />)}
       </div>
-      <div className="topbar-actions">
-        <button
-          className="btn btn-ghost btn-sm"
-          onClick={() => window.location.reload()}
-          title="Reload"
-        >
-          <RefreshCw size={14} /> Refresh
-        </button>
-      </div>
-    </header>
+      <Card><div className="card-pad"><Skeleton height={260} radius={12} /></div></Card>
+    </div>
   );
 }
 
-function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
+export default function App() {
   return (
-    <ToastProvider>
-      <div className="app">
-        <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <div className="app-main">
-          <Topbar onMenuClick={() => setSidebarOpen(true)} />
-          <div className="app-content">
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/submit" element={<SubmitFeedback />} />
-              <Route path="/feedback" element={<FeedbackList />} />
-              <Route path="/feedback/:id" element={<FeedbackDetails />} />
-              <Route path="/feedback/:id/edit" element={<EditFeedback />} />
-              <Route path="/search" element={<SearchFeedback />} />
-            </Routes>
-          </div>
-          <footer className="app-footer">
-            Phase 1 Capstone · React + FastAPI + SQLite · © 2026
-          </footer>
-        </div>
-      </div>
-    </ToastProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <ToastProvider>
+          <Routes>
+            {/* Public */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+
+            {/* Authenticated shell */}
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<HomeRedirect />} />
+
+                {/* Shared (admin + user) — wrapped in Suspense */}
+                <Route
+                  path="/feedback"
+                  element={<Suspense fallback={<RouteFallback />}><FeedbackList /></Suspense>}
+                />
+                <Route
+                  path="/feedback/:id"
+                  element={<Suspense fallback={<RouteFallback />}><FeedbackDetails /></Suspense>}
+                />
+                <Route
+                  path="/search"
+                  element={<Suspense fallback={<RouteFallback />}><SearchFeedback /></Suspense>}
+                />
+                <Route
+                  path="/analytics"
+                  element={<Suspense fallback={<RouteFallback />}><AnalyticsDashboard /></Suspense>}
+                />
+                <Route path="/403" element={<Forbidden />} />
+
+                {/* Admin-only */}
+                <Route element={<ProtectedRoute requireRole="admin" />}>
+                  <Route
+                    path="/dashboard"
+                    element={<Suspense fallback={<RouteFallback />}><Dashboard /></Suspense>}
+                  />
+                  <Route
+                    path="/submit"
+                    element={<Suspense fallback={<RouteFallback />}><SubmitFeedback /></Suspense>}
+                  />
+                  <Route
+                    path="/feedback/:id/edit"
+                    element={<Suspense fallback={<RouteFallback />}><EditFeedback /></Suspense>}
+                  />
+                  <Route
+                    path="/etl/upload"
+                    element={<Suspense fallback={<RouteFallback />}><ETLUpload /></Suspense>}
+                  />
+                  <Route
+                    path="/etl/analytics"
+                    element={<Suspense fallback={<RouteFallback />}><ETLAnalytics /></Suspense>}
+                  />
+                </Route>
+              </Route>
+            </Route>
+
+            {/* Catch-all */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </ToastProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
-
-export default App;
